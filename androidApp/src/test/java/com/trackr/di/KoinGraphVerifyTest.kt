@@ -61,8 +61,7 @@ class KoinGraphVerifyTest {
         // HttpClient 的构造参数（Koin 里用 createTrackrHttpClient() 现建）
         HttpClientEngine::class,
         HttpClientConfig::class,
-        // verify 会检查所有公开构造函数：TransitProviderCoordinator 主构造函数收 Map，次构造函数收一个 ITransitProvider；
-        // Koin 里用次构造函数，传的是 CustomTransitProvider（它收一个读配置的 lambda，见 Function0）
+        // verify 会检查协调器的两个公开构造函数，包括单数据源构造函数。
         Map::class,
         ITransitProvider::class,
         // LiveProgressNotifier 收两个 lambda（读设置开关、取下一程线路名），在模块里现写

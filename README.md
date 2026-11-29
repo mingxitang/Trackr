@@ -45,17 +45,19 @@
 
 追客（Trackr / BusOnRoad）是一款实时公交到站追踪应用，以 Android 为主，iOS 版复用同一套页面（目前只出未签名包，见 [iOS 启动工程](docs/ios.md)）。它把「下一班还有几分钟」放在第一屏，围绕公交、线路、站点和换乘路线组织信息，没有开屏广告，也没有信息流。
 
-应用基于 **Material Design 3 Expressive** 设计，采用 **MAD 分层架构 + Kotlin Multiplatform**：业务页面、状态和 UI 在 `commonMain`，Android / iOS 的平台能力经接口注入。**Trackr 不内置、不提供任何实时公交数据源**：使用前需要在「我的 → 数据源」中接入你自己部署的、实现了 [Trackr 数据源协议](docs/provider-api.md) 的服务。
+应用基于 **Material Design 3 Expressive** 设计，采用 **MAD 分层架构 + Kotlin Multiplatform**：业务页面、状态和 UI 在 `commonMain`，Android / iOS 的平台能力经接口注入。本地构建支持掌上公交、朗斯掌上出行，以及实现了 [Trackr 数据源协议](docs/provider-api.md) 的自定义服务。
 
 ---
 
 ## 🔌 接入数据源
 
-Trackr 只负责展示与追踪，**不附带任何数据源**。首次使用时：
+服务地址留空时，可在「我的 → 数据源」选择掌上公交或朗斯掌上出行，默认选掌上公交。掌上公交的附近站在接口提供预测时显示到站分钟数。朗斯按随包城市目录查询线路与车辆，功能因城市服务器而异。客户端实现沿用 [0.1.13 公开源码](https://github.com/tangtang-cool/Trackr/tree/9828deb) 的 MIT 许可。
+
+如需切换到自定义数据源：
 
 1. 部署一个实现了 [Trackr 数据源协议](docs/provider-api.md) 的 HTTPS 服务（协议为简单的 HTTP + JSON，可用任意语言实现）。
 2. 在 App「我的 → 数据源」中填写服务地址，需要鉴权时再填访问令牌（以 `Authorization: Bearer` 发送）。
-3. 保存后首页会立即按新数据源重新加载城市、附近站和收藏。
+3. 保存后首页会按所选数据源重新加载。清空服务地址并保存即可切回所选的内置来源。
 
 数据源的数据从哪里来、是否获得授权，由部署者自行负责。
 
@@ -170,6 +172,12 @@ iosApp/              Xcode 宿主（UIKit 薄壳）和 TrackrWidgets 扩展
 # 覆盖率报告
 ./gradlew jacocoTestReport
 ```
+
+### Fork 自动发布
+
+`Sync upstream and publish Trackr` 每 6 小时读取上游最新正式 Release，也可在 Actions 页面手动运行。它把本仓库以 `8c8e012` 为基线的代码差异应用到上游发布标签，并以 `v<上游版本>-fork.<修订号>` 发布两个 Android APK。遇到补丁冲突时构建会停止，已有 Release 会保留。修复冲突或修改 fork 后，可用新的 `revision` 手动发布同一上游版本。
+
+签名由独立发布任务处理。将仓库变量 `TRACKR_SIGN_RELEASE` 设为 `true`，并设置 Actions Secrets `TRACKR_KEYSTORE_BASE64`、`TRACKR_STORE_PASSWORD`、`TRACKR_KEY_PASSWORD` 和 `TRACKR_KEY_ALIAS` 后，发布包使用独立的 `.fork` 包名，可从 fork 的 GitHub Releases 更新。没有启用发布签名时，工作流发布调试签名的预发布包。
 
 ### 发布 Release
 
@@ -331,7 +339,7 @@ AMAP_WEB_KEY=你的 Web 服务 Key
 
 ## ⚠️ 免责声明
 
-项目仅用于学习与技术交流。Trackr 本身不内置、不提供任何实时公交数据，也不包含针对任何特定第三方服务的接入代码；接入的数据源由用户自行部署并负责，请确保你有权使用相应数据，并遵守数据提供方的服务条款。
+项目仅用于学习与技术交流。公交覆盖范围与实时数据质量由所用数据源决定，请遵守数据提供方的服务条款。
 
 ---
 

@@ -4,6 +4,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -140,7 +143,8 @@ class LineDetailEntryScrollTest {
         )
         show(state)
 
-        composeTestRule.onNodeWithText("沪A1234").assertIsDisplayed()
+        composeTestRule.onNode(hasText("沪A1234") and !hasAnyAncestor(hasTestTag(HorizontalRailTags.ROOT)))
+            .assertIsDisplayed()
     }
 
     @Test

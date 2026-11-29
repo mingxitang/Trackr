@@ -31,6 +31,7 @@ val amapAndroidKeyDebug = localOrEnv("AMAP_ANDROID_KEY_DEBUG").ifBlank { amapAnd
 val amapAndroidKeyRelease = localOrEnv("AMAP_ANDROID_KEY_RELEASE").ifBlank { amapAndroidKeyFallback }
 // 高德 Web 服务 Key（restapi.amap.com），与 Android 平台 Key 互不通用。
 val amapWebServiceKey = localOrEnv("AMAP_WEB_KEY")
+val forkBuild = providers.gradleProperty("trackr.forkBuild").orNull == "true"
 
 android {
     namespace = "com.trackr"
@@ -39,6 +40,7 @@ android {
         applicationId = "com.github.u5151561.trackr"
         versionCode = 22
         versionName = "0.2.0"
+        buildConfigField("boolean", "FORK_BUILD", forkBuild.toString())
 
         buildConfigField("String", "AMAP_WEB_KEY", "\"$amapWebServiceKey\"")
         // 第 9 步存储开关 USE_NEW_STORE 的默认值（true = Room + DataStore）；运行时可用 files/store_switch 覆盖，见 StoreSwitch
@@ -79,12 +81,13 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (forkBuild) ".fork.debug" else ".debug"
             enableUnitTestCoverage = true
             buildConfigField("String", "AMAP_ANDROID_KEY", "\"$amapAndroidKeyDebug\"")
             manifestPlaceholders["AMAP_ANDROID_KEY"] = amapAndroidKeyDebug
         }
         release {
+            if (forkBuild) applicationIdSuffix = ".fork"
             isMinifyEnabled = true
             isShrinkResources = true
             buildConfigField("String", "AMAP_ANDROID_KEY", "\"$amapAndroidKeyRelease\"")

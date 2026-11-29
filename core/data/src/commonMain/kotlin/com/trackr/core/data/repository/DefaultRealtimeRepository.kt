@@ -71,9 +71,9 @@ class DefaultRealtimeRepository(
     fetchScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : RealtimeRepository {
 
-    /** 内存中的静态站表缓存（lineId -> List<BusStop>），受 [stopsLock] 保护 */
+    /** 静态站表按数据源与线路 ID 缓存，受 [stopsLock] 保护。 */
     private val stopsLock = SynchronizedObject()
-    private val stopsCache = HashMap<String, List<BusStop>>()
+    private val stopsCache = HashMap<Pair<DataSourceType, String>, List<BusStop>>()
 
     /**
      * 线路详情 key：同一数据源 / 城市 / 线路 / 候车站的请求视为同一份数据
@@ -113,18 +113,8 @@ class DefaultRealtimeRepository(
         clock = clock
     )
 
-    /** 最近一次拿到的城市列表（切换模式补行政区划码时读） */
-    @Volatile
-    var cachedCities: List<TransitCity> = emptyList()
-        private set
-
     override suspend fun getSupportedCities(forceRefresh: Boolean): Result<List<TransitCity>> = runCatching {
-        if (!forceRefresh && cachedCities.isNotEmpty()) {
-            return@runCatching cachedCities
-        }
-        val cities = coordinator.getSupportedCities(forceRefresh)
-        cachedCities = cities
-        cities
+        coordinator.getSupportedCities(forceRefresh)
     }
 
     override suspend fun unreachableCities(cities: List<TransitCity>): Set<String> =
@@ -300,16 +290,16 @@ class DefaultRealtimeRepository(
     }
 
     private suspend fun fetchLineDetail(city: TransitCity, request: LineDetailRequest): BusLineDetail {
-        val lineId = request.lineId
         val detail = coordinator.getLineDetail(city, request, settings.engineMode.value)
+        val stopsKey = detail.line.source to request.lineId
 
         // 静态站表内存缓存维护
         val effectiveStops = synchronized(stopsLock) {
             if (detail.stops.isNotEmpty()) {
-                stopsCache[lineId] = detail.stops
+                stopsCache[stopsKey] = detail.stops
                 detail.stops
             } else {
-                stopsCache[lineId] ?: detail.stops
+                stopsCache[stopsKey] ?: detail.stops
             }
         }
 

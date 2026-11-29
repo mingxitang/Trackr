@@ -43,9 +43,7 @@ class DataSourceNotConfiguredException :
 /**
  * 用户自行接入的数据源。
  *
- * Trackr 本身不内置、不提供任何第三方实时公交数据源。用户在「我的 → 数据源」里填一个自己部署的
- * 服务地址，这个服务按 `docs/provider-api.md` 里的 Trackr 数据源协议（HTTP + JSON）返回数据，
- * App 只认这份协议，不关心服务背后接的是什么。
+ * 用户在「我的 → 数据源」里填写服务地址，服务按 `docs/provider-api.md` 里的协议返回数据。
  *
  * @param configProvider 每次请求时读当前配置（用户改完立即生效，不用重启）
  */

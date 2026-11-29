@@ -1,6 +1,7 @@
 package com.trackr.data.remote.update
 
 import android.os.Build
+import com.trackr.BuildConfig
 import com.trackr.core.domain.platform.UpdateChecker
 import com.trackr.core.model.AppUpdateInfo
 import com.trackr.core.model.UpdateCheckResult
@@ -76,6 +77,9 @@ class GithubUpdateChecker(
         currentVersionName: String,
         includeBeta: Boolean
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        if (BuildConfig.FORK_BUILD) {
+            return@withContext UpdateCheckResult.Error("此版本请在 mingxitang/Trackr 的 GitHub Releases 查看更新")
+        }
         // 各源的缓存可能不同步；不能把第一个有效响应当成最新版本（#36）。
         // 并发查询避免不可达的源逐个累加超时；同版本保留 endpointUrls 中靠前的源。
         // 收测试版时正式版和测试版的源一起查，取 versionCode 最大的：测试版之后发的正式版

@@ -9,9 +9,13 @@ import com.trackr.core.data.route.WebAmapRouteGateway
 import com.trackr.core.database.createTrackrDatabase
 import com.trackr.core.datastore.*
 import com.trackr.core.domain.platform.*
-import com.trackr.core.network.remote.amap.AmapTransitApiClient
 import com.trackr.core.network.provider.custom.CustomTransitProvider
+import com.trackr.core.network.provider.mygolbs.MygolbsTransitProvider
+import com.trackr.core.network.provider.lenz.LenzTransitProvider
+import com.trackr.core.network.remote.lenz.LenzApiClient
+import com.trackr.core.network.remote.amap.AmapTransitApiClient
 import com.trackr.core.network.remote.common.createTrackrHttpClient
+import com.trackr.core.network.remote.mygolbs.MygolbsApiClient
 import com.trackr.data.repository.IRouteGroupRepository
 import com.trackr.data.repository.IScheduledReminderRepository
 import kotlinx.coroutines.*
@@ -69,7 +73,12 @@ internal class IosAppRuntime(val module: Module, val resolveFavorite: (String) -
                         )
                         val locationStore = IosUserLocationStore()
                         // Trackr 不内置任何数据源：只认用户在「我的 → 数据源」里填的服务（配置每次请求现读）
-                        val coordinator = TransitProviderCoordinator(CustomTransitProvider(http) { settings.customSource.value })
+                        val custom = CustomTransitProvider(http) { settings.customSource.value }
+                        val builtIn = MygolbsTransitProvider(MygolbsApiClient(http))
+                        val lenz = LenzTransitProvider(LenzApiClient())
+                        val coordinator = TransitProviderCoordinator(listOf(custom, builtIn, lenz).associateBy { it.sourceType }) {
+                            settings.customSource.value.sourceType
+                        }
                         val tracking = DefaultTrackingRepository(
                             DataStoreTrackingSessionStore(createTrackingSessionDataStore("$privateDir/tracking_session.json", scope)),
                             scope, monotonicClock = IosMonotonicClock

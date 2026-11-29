@@ -187,7 +187,7 @@ class MeViewModelTest {
         assertEquals(config, settings.customSource.value)
         assertEquals(config, viewModel.uiState.value.customSource)
         assertEquals("my-source.test", customSourceLabel(viewModel.uiState.value.customSource))
-        assertEquals("未接入", customSourceLabel(CustomSourceConfig()))
+        assertEquals("掌上公交", customSourceLabel(CustomSourceConfig()))
     }
 
     @Test

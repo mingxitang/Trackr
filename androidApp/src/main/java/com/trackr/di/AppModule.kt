@@ -23,8 +23,12 @@ import com.trackr.core.domain.platform.TrackingController
 import com.trackr.core.domain.platform.UpdateChecker
 import com.trackr.core.domain.tracking.TrackingEngine
 import com.trackr.core.network.provider.custom.CustomTransitProvider
+import com.trackr.core.network.provider.mygolbs.MygolbsTransitProvider
+import com.trackr.core.network.provider.lenz.LenzTransitProvider
+import com.trackr.core.network.remote.lenz.LenzApiClient
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
 import com.trackr.core.network.remote.common.createTrackrHttpClient
+import com.trackr.core.network.remote.mygolbs.MygolbsApiClient
 import com.trackr.app.di.trackrModules
 import com.trackr.data.local.StorageBackend
 import com.trackr.data.location.AndroidLocationSource
@@ -69,13 +73,20 @@ val AppScopeQualifier = named("app")
 val appModule: Module = module {
     // Ktor（OkHttp 引擎）：总超时 20 秒，连接 12 秒、读 15 秒、写 12 秒，和原来的 OkHttpClient 一样
     single<HttpClient> { createTrackrHttpClient() } onClose { it?.close() }
-    // 数据源：Trackr 不内置任何第三方数据源，只认用户在「我的 → 数据源」里填的、实现了 Trackr 数据源协议的服务。
     // 配置每次请求时现读，改完立即生效；SettingsRepository 依赖协调器，所以这里用 lambda 延迟取，避免循环依赖。
     single {
         val koin = getKoin()
         CustomTransitProvider(get()) { koin.get<SettingsRepository>().customSource.value }
     }
-    single { TransitProviderCoordinator(get<CustomTransitProvider>()) }
+    single {
+        val koin = getKoin()
+        val custom = get<CustomTransitProvider>()
+        val builtIn = MygolbsTransitProvider(MygolbsApiClient(get()))
+        val lenz = LenzTransitProvider(LenzApiClient())
+        TransitProviderCoordinator(listOf(custom, builtIn, lenz).associateBy { it.sourceType }) {
+            koin.get<SettingsRepository>().customSource.value.sourceType
+        }
+    }
     single { AmapTransitApiClient(get()) }
 
     // 本地存储（第 9 步）：按 USE_NEW_STORE 选新（Room + DataStore，打开时先导入旧数据）或旧（SharedPreferences）

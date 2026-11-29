@@ -16,8 +16,10 @@ import com.trackr.core.model.isPureSubwayStation
 import com.trackr.core.network.provider.ITransitProvider
 import com.trackr.core.network.provider.model.LineDetailRequest
 import com.trackr.core.network.provider.model.StopDetailRequest
+import com.trackr.core.network.remote.common.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlin.concurrent.Volatile
 
 /** 数据源模式对应的数据源 */
 val EngineMode.dataSource: DataSourceType
@@ -28,23 +30,24 @@ val EngineMode.dataSource: DataSourceType
 /**
  * 实时公交数据源协调器。
  *
- * Trackr 不内置任何第三方数据源，只有用户自行接入的那一个（[DataSourceType.CUSTOM]）。
+ * 首页和搜索使用当前数据源，已有线路按来源查询。
  * 协调器负责在 Provider 之上做通用的整理：城市省份 / 上级地级市补全、搜索结果去地铁并排序、
  * 失败兜底为空结果等。`mode` 参数保留只为不改调用方签名。
  */
 class TransitProviderCoordinator(
-    val providers: Map<DataSourceType, ITransitProvider>
+    val providers: Map<DataSourceType, ITransitProvider>,
+    private val activeSource: () -> DataSourceType = { DataSourceType.CUSTOM }
 ) {
     constructor(provider: ITransitProvider) : this(mapOf(provider.sourceType to provider))
 
-    private var cachedCities: List<TransitCity> = emptyList()
-    private var cachedCitiesKey: String? = null
+    @Volatile
+    private var cachedCities: Pair<String, List<TransitCity>>? = null
 
     /** 某个数据源对应的 Provider；没接入返回 null */
     fun providerFor(source: DataSourceType): ITransitProvider? = providers[source]
 
     private val provider: ITransitProvider?
-        get() = providers[DataSourceType.CUSTOM] ?: providers.values.firstOrNull()
+        get() = providers[activeSource()] ?: providers.values.firstOrNull()
 
     private fun requireProvider(what: String): ITransitProvider =
         provider ?: throw IllegalStateException("No transit provider for $what")
@@ -53,11 +56,12 @@ class TransitProviderCoordinator(
      * 数据源支持的城市列表：补全省份，并按 6 位国标区划码补全县级城市的上级地级市。
      */
     suspend fun getSupportedCities(forceRefresh: Boolean = false): List<TransitCity> {
-        val key = provider?.cacheKey
-        if (!forceRefresh && cachedCities.isNotEmpty() && cachedCitiesKey == key) {
-            return cachedCities
+        val current = provider ?: return emptyList()
+        val key = "${current.sourceType}:${current.cacheKey}"
+        if (!forceRefresh) {
+            cachedCities?.takeIf { it.first == key }?.second?.let { return it }
         }
-        val raw = runCatching { provider?.getSupportedCities().orEmpty() }.getOrDefault(emptyList())
+        val raw = suspendRunCatching { current.getSupportedCities() }.getOrDefault(emptyList())
 
         // 先按协议标准城市表补齐名称 / 省份 / 上级地级市，再按 adcode 或 uniqueKey 去重（保留第一个）
         val seenKeys = HashSet<String>()
@@ -94,8 +98,7 @@ class TransitProviderCoordinator(
             if (parent != null) city.copy(parentCity = parent) else city
         }
 
-        cachedCities = enriched
-        cachedCitiesKey = key
+        cachedCities = if (enriched.isEmpty()) null else key to enriched
         return enriched
     }
 
@@ -172,7 +175,11 @@ class TransitProviderCoordinator(
         city: TransitCity,
         request: StopDetailRequest,
         @Suppress("UNUSED_PARAMETER") mode: EngineMode = EngineMode.CUSTOM
-    ): List<NearbyStop> = requireProvider("stop ${request.stopId}").getStopDetail(city, request)
+    ): List<NearbyStop> {
+        val builtIn = providers[DataSourceType.MYGOLBS]
+        val target = builtIn?.takeIf { it.supportsStop(request) } ?: requireProvider("stop ${request.stopId}")
+        return target.getStopDetail(city, request)
+    }
 
     /** 线路详情 */
     suspend fun getLineDetail(
@@ -180,7 +187,12 @@ class TransitProviderCoordinator(
         request: LineDetailRequest,
         @Suppress("UNUSED_PARAMETER") mode: EngineMode = EngineMode.CUSTOM
     ): BusLineDetail {
-        val target = request.source?.let { providers[it] } ?: requireProvider("lineId: ${request.lineId}")
+        val selected = requireProvider("lineId: ${request.lineId}")
+        val target = if (selected.sourceType != DataSourceType.CUSTOM && selected.supportsLine(request.lineId)) {
+            selected
+        } else {
+            request.source?.let(providers::get) ?: selected
+        }
         return target.getLineDetail(city, request)
     }
 
@@ -191,7 +203,12 @@ class TransitProviderCoordinator(
         atTimeHHMM: String? = null,
         @Suppress("UNUSED_PARAMETER") mode: EngineMode = EngineMode.CUSTOM
     ): LineTimetable {
-        val target = providers[line.source] ?: requireProvider("timetable: ${line.lineId}")
+        val selected = requireProvider("timetable: ${line.lineId}")
+        val target = if (selected.sourceType != DataSourceType.CUSTOM && selected.supportsLine(line.lineId)) {
+            selected
+        } else {
+            providers[line.source] ?: selected
+        }
         return target.getTimetable(city, line, atTimeHHMM)
     }
 }

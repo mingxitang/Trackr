@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +59,7 @@ import com.trackr.core.designsystem.theme.busChipSpringSpec
 import com.trackr.core.designsystem.theme.busColors
 import com.trackr.core.model.BusStop
 import com.trackr.core.model.LiveBus
+import com.trackr.core.model.sanitizePlateOrFleetNo
 import com.trackr.feature.line.resources.Res as LineRes
 import com.trackr.feature.line.resources.line_rail_arrived
 import com.trackr.feature.line.resources.line_rail_condition
@@ -75,7 +78,6 @@ private val RailColumnWidth = HorizontalRailColumnWidth
 private val RailSidePadding = 16.dp
 private val RailBusLaneHeight = 36.dp
 private val RailTrackHeight = 24.dp
-private val RailChipWidth = 46.dp
 private val RailChipHeight = 18.dp
 private val RailNameLineHeight = 14.sp
 /** 轨道上下各留一点，不贴着主卡和页面底部 */
@@ -84,8 +86,10 @@ private val RailVerticalPadding = 16.dp
 private val RailNameExtraHeight = 21.dp
 /** 没有站（还在加载）时按几行估高度 */
 private const val RailDefaultNameLines = 5
-private const val RailColumnWidthValue = 56f
-private const val RailChipWidthValue = 46f
+private val RailChipTextStyle = TextStyle(fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold)
+private val RailChipPadding = 4.dp
+private val RailChipIconWidth = 11.dp
+private val RailChipGap = 2.dp
 
 /** 测试用的 tag */
 internal object HorizontalRailTags {
@@ -168,7 +172,18 @@ fun HorizontalRouteRail(
     val contentWidth = RailSidePadding * 2 + RailColumnWidth * stops.size
     val selectedOrder = selectedStop?.order ?: 1
     val busColors = MaterialTheme.busColors
-    val placements = remember(stops, buses) { placeBuses(stops, buses) }
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val arrivedText = stringResource(LineRes.string.line_rail_arrived)
+    val placements = remember(stops, buses, density, measurer, arrivedText, contentWidth) {
+        val railWidth = with(density) { contentWidth.toPx() }
+        placeBuses(stops, buses, railWidth, with(density) { RailColumnWidth.toPx() }) { bus ->
+            val label = if (bus.isArrived) arrivedText else sanitizePlateOrFleetNo(bus.plateOrFleetNo).ifBlank { formatBusChipShortText(bus.plateOrFleetNo) }
+            val textPixels = measurer.measure(label, style = RailChipTextStyle, maxLines = 1).size.width
+            val padding = with(density) { (RailChipPadding * 2 + RailChipIconWidth + RailChipGap).toPx() }
+            label to (textPixels + padding + 1f).coerceAtMost(railWidth)
+        }
+    }
 
     // 没有卡片：轨道和站名直接铺在页面背景上，和竖排走向条一致；左右贴满整宽，组件内留 16dp
     Box(
@@ -250,7 +265,9 @@ fun HorizontalRouteRail(
                     key(placement.bus.busId) {
                         RailBusChip(
                             bus = placement.bus,
-                            position = placement.position,
+                            label = placement.label,
+                            widthPx = placement.widthPx,
+                            leftPx = placement.leftPx,
                             tier = placement.tier,
                             isSelected = placement.bus.busId == selectedBusId,
                             onClick = { onSelectBus(placement.bus) }
@@ -450,19 +467,21 @@ private fun DrawScope.drawRailBracket(
     )
 }
 
-/** 车标：位置用 spring 平滑过去；两辆挤在 46dp 内时上下错开一层 */
+/** 车标按完整车牌的实际宽度布局，位置变化时平滑移动。 */
 @Composable
 private fun RailBusChip(
     bus: LiveBus,
-    position: Float,
+    label: String,
+    widthPx: Float,
+    leftPx: Float,
     tier: Int,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
     val density = LocalDensity.current
     val busColors = MaterialTheme.busColors
-    val animatedPosition by animateFloatAsState(
-        targetValue = position,
+    val animatedLeft by animateFloatAsState(
+        targetValue = leftPx,
         animationSpec = busChipSpringSpec(),
         label = "bus_${bus.busId}"
     )
@@ -477,7 +496,6 @@ private fun RailBusChip(
         arrived -> Color.White
         else -> busColors.busChipContent
     }
-    val shortPlate = remember(bus.plateOrFleetNo) { formatBusChipShortText(bus.plateOrFleetNo) }
 
     Surface(
         onClick = onClick,
@@ -487,34 +505,28 @@ private fun RailBusChip(
         border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier
             .offset {
-                val centerPx = with(density) {
-                    (RailSidePadding + RailColumnWidth * animatedPosition + RailColumnWidth / 2).toPx()
-                }
-                val halfChipPx = with(density) { RailChipWidth.toPx() } / 2f
                 IntOffset(
-                    x = (centerPx - halfChipPx).roundToInt(),
+                    x = animatedLeft.roundToInt(),
                     y = with(density) { (RailChipHeight * tier).toPx() }.roundToInt()
                 )
             }
-            .width(RailChipWidth)
+            .width(with(density) { widthPx.toDp() })
             .height(RailChipHeight)
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(horizontal = RailChipPadding),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = vectorResource(Res.drawable.ic_bus),
                 contentDescription = null,
-                modifier = Modifier.size(11.dp)
+                modifier = Modifier.size(RailChipIconWidth)
             )
-            Spacer(Modifier.width(2.dp))
+            Spacer(Modifier.width(RailChipGap))
             Text(
-                text = if (arrived) stringResource(LineRes.string.line_rail_arrived) else shortPlate,
-                fontSize = 9.sp,
-                lineHeight = 10.sp,
-                fontWeight = FontWeight.Bold,
+                text = label,
+                style = RailChipTextStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -524,23 +536,34 @@ private fun RailBusChip(
 
 private data class RailBusPlacement(
     val bus: LiveBus,
-    val position: Float,
+    val label: String,
+    val widthPx: Float,
+    val leftPx: Float,
     val tier: Int
 )
 
-/** 按位置排车，挤在 [RailChipWidthValue] 以内的车上下错开一层 */
-private fun placeBuses(stops: List<BusStop>, buses: List<LiveBus>): List<RailBusPlacement> {
-    val positioned = buses.mapNotNull { bus ->
+private fun placeBuses(
+    stops: List<BusStop>,
+    buses: List<LiveBus>,
+    railWidth: Float,
+    columnWidth: Float,
+    measure: (LiveBus) -> Pair<String, Float>
+): List<RailBusPlacement> {
+    val firstStop = (railWidth - columnWidth * (stops.size - 1)) / 2
+    val occupiedUntil = FloatArray(2) { Float.NEGATIVE_INFINITY }
+    return buses.mapNotNull { bus ->
         val position = busRailPosition(stops, bus) ?: return@mapNotNull null
-        bus to position
-    }.sortedBy { it.second }
-
-    var lastX = Float.NEGATIVE_INFINITY
-    var tier = 0
-    return positioned.map { (bus, position) ->
-        val x = position * RailColumnWidthValue
-        tier = if (x - lastX < RailChipWidthValue) (1 - tier) else 0
-        lastX = x
-        RailBusPlacement(bus = bus, position = position, tier = tier)
+        val (label, chipWidth) = measure(bus)
+        val left = (firstStop + position * columnWidth - chipWidth / 2).coerceIn(0f, railWidth - chipWidth)
+        RailBusPlacement(bus, label, chipWidth, left, tier = 0)
+    }.sortedBy { it.leftPx }.map { placement ->
+        val tier = when {
+            placement.leftPx >= occupiedUntil[0] -> 0
+            placement.leftPx >= occupiedUntil[1] -> 1
+            occupiedUntil[0] <= occupiedUntil[1] -> 0
+            else -> 1
+        }
+        occupiedUntil[tier] = maxOf(occupiedUntil[tier], placement.leftPx + placement.widthPx)
+        placement.copy(tier = tier)
     }
 }
