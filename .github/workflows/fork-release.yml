@@ -66,6 +66,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: steps.prepare.outputs.release_tag != ''
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
       - name: Test and build APKs
         if: steps.prepare.outputs.release_tag != ''
         env:
@@ -73,7 +77,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' > /dev/null
           cd "$RUNNER_TEMP/trackr-src"
           if [[ "$SIGN_RELEASE" == true ]]; then
             variant=Release
@@ -107,6 +110,13 @@ jobs:
         with:
           name: trackr-release
           path: ${{ runner.temp }}/trackr-release
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'build-tools;37.0.0'
       - name: Sign and verify APKs
         env:
           SIGN_RELEASE: ${{ vars.TRACKR_SIGN_RELEASE }}
@@ -117,7 +127,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager 'build-tools;37.0.0' > /dev/null
           signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           cd "$RUNNER_TEMP/trackr-release"
           if [[ "$SIGN_RELEASE" == true ]]; then
