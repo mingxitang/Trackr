@@ -74,7 +74,7 @@ class HorizontalRouteRailUiTest {
         var followed: LiveBus? = null
         val bus = LiveBus(
             busId = "bus_101",
-            plateOrFleetNo = "沪A1234",
+            plateOrFleetNo = "湘C19989D",
             order = 2,
             segmentProgress = 0.5f,
             wgsLat = 31.0,
@@ -95,8 +95,11 @@ class HorizontalRouteRailUiTest {
             }
         }
 
-        // 车牌在窄车标里缩成 4 位
-        composeTestRule.onNodeWithText("1234").performClick()
+        val text = composeTestRule.onNodeWithText("湘C19989D", useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertFalse(layouts.single().isLineEllipsized(0))
+        composeTestRule.onNodeWithText("湘C19989D").performClick()
 
         assertEquals("bus_101", followed?.busId)
     }

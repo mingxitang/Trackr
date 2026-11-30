@@ -51,7 +51,7 @@ interface SettingsRepository {
     /** 数据源模式；只剩用户自行接入一种，保留只为不改存储格式 */
     val engineMode: StateFlow<EngineMode>
 
-    /** 用户自行接入的数据源配置：Trackr 不内置任何数据源，没填时一切实时查询都会提示去接入 */
+    /** 用户自行接入的数据源配置。服务地址留空时使用掌上公交。 */
     val customSource: StateFlow<CustomSourceConfig>
     val preferredTransitCodeProvider: StateFlow<TransitCodeProvider>
 

@@ -2,6 +2,7 @@ package com.trackr.ui.screens.me
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -10,21 +11,23 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.trackr.core.model.CustomSourceConfig
 
-/** 「数据源」那一行右侧的状态文字：没接入写「未接入」，接入了显示服务的主机名 */
+/** 显示内置数据源名称或自定义服务的主机名。 */
 internal fun customSourceLabel(config: CustomSourceConfig): String {
-    if (!config.isConfigured) return "未接入"
+    if (!config.isConfigured) return config.sourceType.displayName
     return config.normalizedBaseUrl
         .substringAfter("://")
         .substringBefore('/')
@@ -33,8 +36,7 @@ internal fun customSourceLabel(config: CustomSourceConfig): String {
 
 /**
  * 「我的 → 数据源」：填用户自己部署的数据源服务地址与可选令牌。
- *
- * Trackr 不内置、不提供任何第三方实时公交数据源，服务要实现 Trackr 数据源协议（仓库 docs/provider-api.md）。
+ * 地址留空时使用选中的内置来源。
  */
 @Composable
 internal fun CustomSourceDialog(
@@ -44,7 +46,8 @@ internal fun CustomSourceDialog(
 ) {
     var baseUrl by rememberSaveable { mutableStateOf(current.baseUrl) }
     var token by rememberSaveable { mutableStateOf(current.token) }
-    val candidate = CustomSourceConfig(baseUrl = baseUrl, token = token)
+    var useLenz by rememberSaveable { mutableStateOf(current.useLenz) }
+    val candidate = CustomSourceConfig(baseUrl = baseUrl, token = token, useLenz = useLenz)
     val urlError = baseUrl.isNotBlank() && !candidate.isConfigured
 
     AlertDialog(
@@ -56,11 +59,18 @@ internal fun CustomSourceDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Trackr 不内置任何实时公交数据源。请填写你自己部署的、实现了 Trackr 数据源协议的服务地址；" +
-                        "数据来源及其合规性由你自行负责。",
+                    text = "填写 HTTPS 服务地址时使用自定义服务；地址留空时使用下方所选数据源。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = !useLenz, onClick = { useLenz = false }, enabled = baseUrl.isBlank())
+                    Text("掌上公交")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = useLenz, onClick = { useLenz = true }, enabled = baseUrl.isBlank())
+                    Text("朗斯掌上出行")
+                }
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },

@@ -1,0 +1,163 @@
+name: Sync upstream and publish Trackr
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Fork release revision for the current upstream version
+        default: '1'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trackr-fork-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'mingxitang/Trackr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      release_tag: ${{ steps.prepare.outputs.release_tag }}
+      upstream_tag: ${{ steps.prepare.outputs.upstream_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply fork changes to latest upstream release
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ inputs.revision || '1' }}
+          BASELINE: 8c8e0124ffe6d853077e2504ad0eac73e3fb28bf
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream_tag=$(gh api repos/5151561/Trackr/releases/latest --jq .tag_name)
+          [[ "$upstream_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]
+          release_tag="$upstream_tag-fork.$REVISION"
+          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$release_tag already exists"
+            exit 0
+          fi
+
+          git fetch --no-tags https://github.com/5151561/Trackr.git "refs/tags/$upstream_tag:refs/tags/upstream-release"
+          git diff --binary --full-index "$BASELINE" "$GITHUB_SHA" -- . ':!.github' > "$RUNNER_TEMP/fork.patch"
+          git worktree add --detach "$RUNNER_TEMP/trackr-src" 'refs/tags/upstream-release^{commit}'
+          mkdir "$RUNNER_TEMP/trackr-release"
+          cd "$RUNNER_TEMP/trackr-src"
+          git apply --3way --index "$RUNNER_TEMP/fork.patch"
+          export GIT_AUTHOR_DATE=$(git show -s --format=%cI HEAD)
+          export GIT_COMMITTER_DATE=$GIT_AUTHOR_DATE
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "chore: apply Trackr fork changes to $upstream_tag" -m "Fork source: $GITHUB_SHA"
+          git branch -f trackr-release-snapshot HEAD
+          git bundle create "$RUNNER_TEMP/trackr-release/source.bundle" refs/heads/trackr-release-snapshot
+          printf 'release_tag=%s\nupstream_tag=%s\n' "$release_tag" "$upstream_tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.prepare.outputs.release_tag != ''
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test and build APKs
+        if: steps.prepare.outputs.release_tag != ''
+        env:
+          SIGN_RELEASE: ${{ vars.TRACKR_SIGN_RELEASE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' > /dev/null
+          cd "$RUNNER_TEMP/trackr-src"
+          if [[ "$SIGN_RELEASE" == true ]]; then
+            variant=Release
+            suffix=release-unsigned
+          else
+            variant=Debug
+            suffix=debug
+          fi
+          bash gradlew --no-daemon -Ptrackr.forkBuild=true :core:network:testAndroidHostTest :androidApp:assemble"$variant"
+          for abi in arm64-v8a armeabi-v7a; do
+            cp "androidApp/build/outputs/apk/${variant,,}/androidApp-$abi-$suffix.apk" "$RUNNER_TEMP/trackr-release/trackr-$abi.apk"
+          done
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.release_tag != ''
+        with:
+          name: trackr-release
+          path: ${{ runner.temp }}/trackr-release/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: trackr-release
+          path: ${{ runner.temp }}/trackr-release
+      - name: Sign and verify APKs
+        env:
+          SIGN_RELEASE: ${{ vars.TRACKR_SIGN_RELEASE }}
+          KEYSTORE_BASE64: ${{ secrets.TRACKR_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.TRACKR_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TRACKR_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TRACKR_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'build-tools;37.0.0' > /dev/null
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          cd "$RUNNER_TEMP/trackr-release"
+          if [[ "$SIGN_RELEASE" == true ]]; then
+            : "${KEYSTORE_BASE64:?}" "${STORE_PASSWORD:?}" "${KEY_PASSWORD:?}" "${KEY_ALIAS:?}"
+            keystore=$(mktemp)
+            trap 'rm -f "$keystore"' EXIT
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            for abi in arm64-v8a armeabi-v7a; do
+              "$signer" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
+                --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+                --out "signed-$abi.apk" "trackr-$abi.apk"
+              mv "signed-$abi.apk" "trackr-$abi.apk"
+            done
+          fi
+          for abi in arm64-v8a armeabi-v7a; do
+            "$signer" verify "trackr-$abi.apk"
+          done
+      - name: Tag exact source and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          UPSTREAM_TAG: ${{ needs.build.outputs.upstream_tag }}
+          SIGN_RELEASE: ${{ vars.TRACKR_SIGN_RELEASE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/trackr-release"
+          git fetch "$assets/source.bundle" refs/heads/trackr-release-snapshot:refs/heads/trackr-built-source
+          if git rev-parse --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$(git rev-parse refs/heads/trackr-built-source)"
+          else
+            git tag "$RELEASE_TAG" refs/heads/trackr-built-source
+            git push origin "refs/tags/$RELEASE_TAG"
+          fi
+          flags=()
+          note="基于上游 $UPSTREAM_TAG 构建。"
+          if [[ "$SIGN_RELEASE" != true ]]; then
+            flags+=(--prerelease)
+            note+=$'\n调试签名的预发布版本。不同 CI 构建的 APK 可能需要重新安装。'
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Trackr $RELEASE_TAG" --notes "$note" "${flags[@]}" \
+            "$assets/trackr-arm64-v8a.apk" "$assets/trackr-armeabi-v7a.apk"

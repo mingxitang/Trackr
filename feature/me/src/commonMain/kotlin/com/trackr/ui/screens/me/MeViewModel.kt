@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
  * @param elderMode 长辈版开关（`SettingsRepository.uiMode` 是不是 Elder）
  */
 data class MeUiState(
-    /** 用户自行接入的数据源；Trackr 不内置任何数据源 */
+    /** 用户自行接入的服务配置。 */
     val customSource: CustomSourceConfig = CustomSourceConfig(),
     val preferredTransitCode: TransitCodeProvider = TransitCodeProvider.ASK_ALWAYS,
     val showTransitCodeButton: Boolean = true,

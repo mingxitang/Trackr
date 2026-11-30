@@ -60,7 +60,8 @@ class DeepLinkIntentsTest {
 
     @Test
     fun legacyLineExtras_stillOpenTheSameLine() {
-        assertEquals(line49Stack, DeepLinkIntents.parse(legacyLineIntent()))
+        val legacyLine = line49.copy(source = DataSourceType.MYGOLBS)
+        assertEquals(DeepLink.Stack(ScreenKey.Home, listOf(legacyLine)), DeepLinkIntents.parse(legacyLineIntent()))
     }
 
     @Test

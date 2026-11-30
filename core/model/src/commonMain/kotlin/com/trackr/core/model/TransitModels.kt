@@ -11,15 +11,16 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * 数据源标识。
  *
- * Trackr 不内置任何第三方实时公交数据源，只有「用户自行接入」这一种（见 [CustomSourceConfig]）。
- * 旧版本存下来的其他数据源名读出来一律当作 [CUSTOM]。
+ * 公交线路和站点的数据源标识。
  */
 @Serializable(with = DataSourceTypeSerializer::class)
 enum class DataSourceType(val displayName: String) {
-    CUSTOM("自定义数据源");
+    CUSTOM("自定义数据源"),
+    MYGOLBS("掌上公交"),
+    LENZ("朗斯掌上出行");
 
     companion object {
-        /** 按名字解析；认不出的（含旧版本的数据源名）都当 [CUSTOM] */
+        /** 按名字解析；未知或已移除的数据源回落到 [CUSTOM]。 */
         fun fromName(name: String?): DataSourceType = entries.firstOrNull { it.name == name } ?: CUSTOM
     }
 }
@@ -64,8 +65,16 @@ internal object EngineModeSerializer : KSerializer<EngineMode> {
 @Serializable
 data class CustomSourceConfig(
     val baseUrl: String = "",
-    val token: String = ""
+    val token: String = "",
+    val useLenz: Boolean = false
 ) {
+    val sourceType: DataSourceType
+        get() = when {
+            isConfigured -> DataSourceType.CUSTOM
+            useLenz -> DataSourceType.LENZ
+            else -> DataSourceType.MYGOLBS
+        }
+
     /** 去掉首尾空白和末尾斜杠后的地址 */
     val normalizedBaseUrl: String
         get() = baseUrl.trim().trimEnd('/')
@@ -92,7 +101,9 @@ data class TransitCity(
     val isHot: Boolean = false,
     val mygolbsCityCode: String? = null,
     val province: String = "",
-    val parentCity: String? = null
+    val parentCity: String? = null,
+    val lenzServerIp: String? = null,
+    val lenzServerPort: Int? = null
 ) {
     /** 上级地级市 */
     val effectivePrefecture: String?

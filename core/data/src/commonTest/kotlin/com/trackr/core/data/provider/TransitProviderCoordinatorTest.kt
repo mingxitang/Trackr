@@ -105,6 +105,27 @@ class TransitProviderCoordinatorTest {
     }
 
     @Test
+    fun activeSourceChanges_cityAndSearchFollowSelection() = runTest {
+        val custom = FakeProvider().apply {
+            cities = listOf(TransitCity(cityId = "custom", cityName = "上海"))
+            searchResult = TransitSearchResult(keyword = "1", lines = listOf(summary("1路")))
+        }
+        val builtIn = FakeProvider(DataSourceType.MYGOLBS).apply {
+            cities = listOf(TransitCity(cityId = "builtin", cityName = "北京"))
+            searchResult = TransitSearchResult(keyword = "1", lines = listOf(summary("101路")))
+        }
+        var active = DataSourceType.MYGOLBS
+        val coordinator = TransitProviderCoordinator(mapOf(custom.sourceType to custom, builtIn.sourceType to builtIn)) { active }
+
+        assertEquals("builtin", coordinator.getSupportedCities().single().cityId)
+        assertEquals("101路", coordinator.search(city, "1").lines.single().name)
+
+        active = DataSourceType.CUSTOM
+        assertEquals("custom", coordinator.getSupportedCities().single().cityId)
+        assertEquals("1路", coordinator.search(city, "1").lines.single().name)
+    }
+
+    @Test
     fun providerFailure_nearbyAndCitiesFallBackToEmpty() = runTest {
         val provider = FakeProvider().apply { fail = true }
         val coordinator = TransitProviderCoordinator(provider)
@@ -114,8 +135,9 @@ class TransitProviderCoordinatorTest {
         assertTrue(coordinator.unreachableCities(listOf(city)).isEmpty())
     }
 
-    private class FakeProvider : ITransitProvider {
+    private class FakeProvider(
         override val sourceType: DataSourceType = DataSourceType.CUSTOM
+    ) : ITransitProvider {
         var cacheKeyValue = ""
         override val cacheKey: String get() = cacheKeyValue
         var cities: List<TransitCity> = emptyList()
