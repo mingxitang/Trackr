@@ -1,8 +1,6 @@
 name: Sync upstream and publish Trackr
 
 on:
-  schedule:
-    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       revision:
